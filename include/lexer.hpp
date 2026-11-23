@@ -1,10 +1,13 @@
+
+#ifndef LEXER_HPP
+#define LEXER_HPP
+
 #include <string>
 #include <vector>
 #include "token.hpp"
 
-//تعریف کلاس lexer
 class lexer {
-    private:
+private:
     std::string source;
     std::string filename;
 
@@ -12,20 +15,45 @@ class lexer {
     int line;
     int column;
 
-    bool IsAtEnd() const; //بررسی میکنه به انتهای کد رسیدیم یا نه
-    char peek() const; //کاراکتر فعلی رو میخونه بدون اینکه جلو بره 
-    char advance(); //کاراکتر فعلی رو میخونه و یدونه جلو میره
-    void SkipWhiteSpace(); //فاصله و خطوط خالی رو رد میکنه
+    // بررسی رسیدن به انتهای کد
+    bool IsAtEnd() const;
 
-    Token scanIdentifier(); //شناسه یا کلمه کلیدی رو تشخیص میده
-    Token scanNumber(); //عدد رو تشخیص میده
-    Token scanString(); //رشته رو تشخیص میده
-    Token scanCharacter(); //کاراکتر رو تشخیص میده
-    Token scanDelimiterOrOperator(); //عملگر یا این ; رو تشخیص میده
+    // خواندن کاراکتر فعلی بدون جلو رفتن
+    char peek() const;
 
-    public:
+    // خواندن کاراکتر فعلی و حرکت به کاراکتر بعدی
+    char advance();
+
+    // رد کردن فاصله‌ها و خطوط خالی
+    void SkipWhiteSpace();
+
+    // تشخیص شناسه‌ها و کلمات کلیدی
+    Token scanIdentifier();
+
+    // تشخیص اعداد صحیح
+    Token scanNumber();
+
+    // تشخیص رشته‌های متنی
+    Token scanString();
+
+    // تشخیص کاراکترهای تکی
+    Token scanCharacter();
+
+    // تشخیص عملگرها و جداکننده‌ها
+    Token scanDelimiterOrOperator();
+
+    // بررسی معتبر بودن Escape Sequence
+    bool IsValidEscape(char c) const;
+
+public:
+    // سازنده Lexer
     lexer(std::string source, std::string filename);
 
-    Token getNextToken(); //توکن بعدی رو برمیگردونه
-    std::vector<Token> tokenize(); //تمام توکن‌های ورودی رو استخراج میکنه
+    // دریافت توکن بعدی
+    Token getNextToken();
+
+    // تبدیل کل ورودی به مجموعه‌ای از توکن‌ها
+    std::vector<Token> tokenize();
 };
+
+#endif
