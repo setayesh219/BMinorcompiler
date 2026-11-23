@@ -8,6 +8,7 @@ enum class Token_type{
     STRING_LITERAL,
     INTEGER_LITERAL,
     BOOLEAN_LITERAL,
+    CHARACTER_LITERAL,
     OPERATOR,
     DELIMITER,
     INVALID
