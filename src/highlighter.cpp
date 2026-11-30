@@ -63,8 +63,7 @@ bool getOffset(const Token& token,
         return false;
     }
 
-    // Check the position against the original source to avoid coloring
-    // the wrong characters if a token position is inconsistent.
+    
     return source.compare(offset, token.lexeme.size(), token.lexeme) == 0;
 }
 
@@ -91,7 +90,7 @@ Category categoryOf(const Token& token,
             return Category::Invalid;
         case Token_type::DELIMITER:
         case Token_type::END_OF_FILE:
-            return Category::Identifier; // Not styled by the renderer.
+            return Category::Identifier; 
     }
 
     return Category::Identifier;
