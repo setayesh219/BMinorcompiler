@@ -5,7 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "ast.hpp"
+#include "AST.hpp"
+#include "error.hpp"
 #include "token.hpp"
 
 class parser {
@@ -14,6 +15,7 @@ private:
     std::size_t position;
     std::string functionReturnType;
     bool hadError;
+    ErrorReporter* errorReporter;
 
     // Basic token navigation.
     bool isAtEnd() const;
@@ -75,7 +77,8 @@ private:
     std::vector<ExprPtr> parseArgumentList();
 
 public:
-    explicit parser(const std::vector<Token>& tokens);
+    explicit parser(const std::vector<Token>& tokens,
+                    ErrorReporter* errorReporter = nullptr);
 
     // Builds and returns the complete abstract syntax tree.
     std::unique_ptr<Program> parserProgram();

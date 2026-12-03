@@ -22,7 +22,6 @@ struct CompilerError {
     int column;
 };
 
-// Collects compiler diagnostics in one place and prints them consistently.
 class ErrorReporter {
 public:
     void report(ErrorKind kind,

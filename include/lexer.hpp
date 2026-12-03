@@ -2,6 +2,7 @@
 #ifndef LEXER_HPP
 #define LEXER_HPP
 
+#include <cstddef>
 #include <string>
 #include <vector>
 #include "token.hpp"
@@ -11,7 +12,7 @@ private:
     std::string source;
     std::string filename;
 
-    int position;
+    std::size_t position;
     int line;
     int column;
 

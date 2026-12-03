@@ -1,8 +1,9 @@
+#ifndef BMINOR_TOKEN_HPP
+#define BMINOR_TOKEN_HPP
+
 #include <string>
 
-//تعریف انواع توکن و ساختار توکن
-
-enum class Token_type{
+enum class Token_type {
     IDENTIFIER,
     KEYWORD,
     STRING_LITERAL,
@@ -11,15 +12,23 @@ enum class Token_type{
     CHARACTER_LITERAL,
     OPERATOR,
     DELIMITER,
-    INVALID
+    COMMENT,
+    INVALID,
+    END_OF_FILE
 };
 
-struct Token{
+struct Token {
     Token_type type;
     std::string filename;
     std::string lexeme;
     int line;
     int column;
 
-    Token(Token_type type, std::string lexeme, std::string filename, int line, int column);
+    Token(Token_type type,
+          std::string lexeme,
+          std::string filename,
+          int line,
+          int column);
 };
+
+#endif // BMINOR_TOKEN_HPP

@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "ast.hpp"
+#include "AST.hpp"
 #include "token.hpp"
 
 class highlighter {
