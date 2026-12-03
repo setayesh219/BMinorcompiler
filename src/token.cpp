@@ -1,14 +1,14 @@
 #include "token.hpp"
-//پیاده‌سازی توابع مربوط به توکن
 
-Token::Token(Token_type type,
-     std::string lexeme,
-     std::string filename,
-     int line,
-     int column):
+#include <utility>
 
-     type(type),
-     lexeme(lexeme),
-     filename(filename),
-     line(line),
-     column(column){}
+Token::Token(Token_type tokenType,
+             std::string tokenLexeme,
+             std::string tokenFilename,
+             int tokenLine,
+             int tokenColumn)
+    : type(tokenType),
+      filename(std::move(tokenFilename)),
+      lexeme(std::move(tokenLexeme)),
+      line(tokenLine),
+      column(tokenColumn) {}

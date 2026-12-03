@@ -1,366 +1,315 @@
-
 #include "lexer.hpp"
-#include <cctype>
 
-// سازنده کلاس
+#include <cctype>
+#include <utility>
+
 lexer::lexer(std::string source, std::string filename)
-    : source(source),
-      filename(filename),
+    : source(std::move(source)),
+      filename(std::move(filename)),
       position(0),
       line(1),
       column(1) {}
 
-// بررسی رسیدن به انتهای ورودی
 bool lexer::IsAtEnd() const {
-    return position >= static_cast<int>(source.length());
+    return position >= source.size();
 }
 
-// مشاهده کاراکتر فعلی بدون حرکت
 char lexer::peek() const {
-    if (IsAtEnd()) {
-        return '\0';
-    }
-
-    return source[position];
+    return IsAtEnd() ? '\0' : source[position];
 }
 
-// خواندن کاراکتر فعلی و حرکت به موقعیت بعدی
 char lexer::advance() {
     if (IsAtEnd()) {
         return '\0';
     }
 
-    char current = source[position];
-    position++;
-
+    const char current = source[position++];
     if (current == '\n') {
-        line++;
+        ++line;
         column = 1;
+    } else {
+        ++column;
     }
-    else {
-        column++;
-    }
-
     return current;
 }
 
-// رد کردن فاصله‌ها و کاراکترهای فضای خالی
 void lexer::SkipWhiteSpace() {
     while (!IsAtEnd()) {
-        char current = peek();
-
+        const char current = peek();
         if (current == ' ' || current == '\t' ||
-            current == '\n' || current == '\r') {
+            current == '\n' || current == '\r' || current == '\f') {
             advance();
-        }
-        else {
+        } else {
             break;
         }
     }
 }
 
-// بررسی معتبر بودن Escape Sequence
 bool lexer::IsValidEscape(char c) const {
-    return c == 'n' || c == 't' ||
-           c == 'r' || c == '\\' ||
-           c == '"' || c == '\'' ||
-           c == '0';
+    return c == 'n' || c == 't' || c == 'r' ||
+           c == '\\' || c == '"' || c == '\'' || c == '0';
 }
 
-// تشخیص شناسه‌ها و کلمات کلیدی
 Token lexer::scanIdentifier() {
-    int start = position;
-    int startline = line;
-    int startcolumn = column;
+    const std::size_t start = position;
+    const int startLine = line;
+    const int startColumn = column;
 
     while (!IsAtEnd()) {
-        char c = peek();
-
-        if (std::isalnum(static_cast<unsigned char>(c)) || c == '_') {
+        const unsigned char c = static_cast<unsigned char>(peek());
+        if (std::isalnum(c) || c == '_') {
             advance();
-        }
-        else {
+        } else {
             break;
         }
     }
 
-    std::string lexeme = source.substr(start, position - start);
+    const std::string lexeme = source.substr(
+        start, position - start);
 
-    // تشخیص مقادیر بولی
     if (lexeme == "true" || lexeme == "false") {
-        return Token(Token_type::BOOLEAN_LITERAL,
-                     lexeme, filename, startline, startcolumn);
+        return Token(Token_type::BOOLEAN_LITERAL, lexeme, filename,
+                     startLine, startColumn);
     }
 
-    Token_type type = Token_type::IDENTIFIER;
-
-    // تشخیص کلمات کلیدی
-    if (lexeme == "integer" ||
-        lexeme == "string" ||
-        lexeme == "boolean" ||
-        lexeme == "for" ||
-        lexeme == "if" ||
-        lexeme == "array" ||
-        lexeme == "else" ||
-        lexeme == "function" ||
-        lexeme == "char" ||
-        lexeme == "while" ||
-        lexeme == "void" ||
-        lexeme == "print" ||
-        lexeme == "return") {
-
-        type = Token_type::KEYWORD;
+    static const char* const keywords[] = {
+        "integer", "string", "boolean", "for", "if", "array",
+        "else", "function", "char", "void", "print", "return"
+    };
+    for (const char* keyword : keywords) {
+        if (lexeme == keyword) {
+            return Token(Token_type::KEYWORD, lexeme, filename,
+                         startLine, startColumn);
+        }
     }
 
-    return Token(type, lexeme, filename, startline, startcolumn);
+    return Token(Token_type::IDENTIFIER, lexeme, filename,
+                 startLine, startColumn);
 }
 
-// تشخیص اعداد صحیح
 Token lexer::scanNumber() {
-    int start = position;
-    int startline = line;
-    int startcolumn = column;
+    const std::size_t start = position;
+    const int startLine = line;
+    const int startColumn = column;
 
     while (!IsAtEnd() &&
            std::isdigit(static_cast<unsigned char>(peek()))) {
         advance();
     }
 
-    std::string lexeme = source.substr(start, position - start);
-
     return Token(Token_type::INTEGER_LITERAL,
-                 lexeme, filename, startline, startcolumn);
+                 source.substr(start, position - start), filename,
+                 startLine, startColumn);
 }
 
-// تشخیص رشته‌های متنی
 Token lexer::scanString() {
-    int start = position;
-    int startline = line;
-    int startcolumn = column;
-
+    const std::size_t start = position;
+    const int startLine = line;
+    const int startColumn = column;
     bool valid = true;
-
-    // عبور از کوتیشن ابتدایی
-    advance();
+    advance(); // opening quote
 
     while (!IsAtEnd()) {
-        char c = advance();
-
-        // بررسی Escape Sequence
+        const char c = advance();
+        if (c == '"') {
+            return Token(valid ? Token_type::STRING_LITERAL : Token_type::INVALID,
+                         source.substr(start, position - start), filename,
+                         startLine, startColumn);
+        }
         if (c == '\\') {
-            if (IsAtEnd()) {
+            if (IsAtEnd() || peek() == '\n' || peek() == '\r') {
                 valid = false;
                 break;
             }
-
-            char escape = advance();
-
-            if (!IsValidEscape(escape)) {
+            const char escaped = advance();
+            if (!IsValidEscape(escaped)) {
                 valid = false;
             }
-
             continue;
         }
-
-        // رسیدن به کوتیشن پایانی
-        if (c == '"') {
-            std::string lexeme = source.substr(start, position - start);
-
-            Token_type type = valid
-                ? Token_type::STRING_LITERAL
-                : Token_type::INVALID;
-
-            return Token(type, lexeme, filename,
-                         startline, startcolumn);
-        }
-
-        // رشته نباید شامل خط جدید باشد
         if (c == '\n' || c == '\r') {
             valid = false;
             break;
         }
     }
 
-    std::string lexeme = source.substr(start, position - start);
-
     return Token(Token_type::INVALID,
-                 lexeme, filename, startline, startcolumn);
+                 source.substr(start, position - start), filename,
+                 startLine, startColumn);
 }
 
-// تشخیص کاراکترهای تکی
 Token lexer::scanCharacter() {
-    int start = position;
-    int startline = line;
-    int startcolumn = column;
+    const std::size_t start = position;
+    const int startLine = line;
+    const int startColumn = column;
+    advance(); // opening apostrophe
+
+    if (IsAtEnd() || peek() == '\n' || peek() == '\r') {
+        return Token(Token_type::INVALID,
+                     source.substr(start, position - start), filename,
+                     startLine, startColumn);
+    }
+
+    // Empty character literal: consume only its closing apostrophe. This is
+    // important because the old implementation swallowed the rest of the line.
+    if (peek() == '\'') {
+        advance();
+        return Token(Token_type::INVALID,
+                     source.substr(start, position - start), filename,
+                     startLine, startColumn);
+    }
 
     bool valid = true;
-
-    // عبور از کوتیشن ابتدایی
-    advance();
-
-    if (IsAtEnd()) {
-        return Token(Token_type::INVALID,
-                     source.substr(start, position - start),
-                     filename, startline, startcolumn);
-    }
-
-    char c = advance();
-
-    // بررسی Escape Sequence
-    if (c == '\\') {
-        if (IsAtEnd()) {
+    const char value = advance();
+    if (value == '\\') {
+        if (IsAtEnd() || peek() == '\n' || peek() == '\r') {
+            valid = false;
+        } else if (!IsValidEscape(advance())) {
             valid = false;
         }
-        else {
-            char escape = advance();
-
-            if (!IsValidEscape(escape)) {
-                valid = false;
-            }
-        }
-    }
-    else if (c == '\'' || c == '\n' || c == '\r') {
-        valid = false;
     }
 
-    // بررسی کوتیشن پایانی
+    if (!IsAtEnd() && peek() == '\'') {
+        advance();
+        return Token(valid ? Token_type::CHARACTER_LITERAL : Token_type::INVALID,
+                     source.substr(start, position - start), filename,
+                     startLine, startColumn);
+    }
+
+    // More than one character before the closing quote is invalid. Recover at
+    // the end of this literal, but never cross a newline.
+    valid = false;
+    while (!IsAtEnd() && peek() != '\'' && peek() != '\n' && peek() != '\r') {
+        advance();
+    }
     if (!IsAtEnd() && peek() == '\'') {
         advance();
     }
-    else {
-        valid = false;
 
-        // مصرف باقی‌مانده کاراکتر نامعتبر تا کوتیشن یا خط جدید
-        while (!IsAtEnd() && peek() != '\'' &&
-               peek() != '\n' && peek() != '\r') {
-            advance();
-        }
-
-        if (!IsAtEnd() && peek() == '\'') {
-            advance();
-        }
-    }
-
-    std::string lexeme = source.substr(start, position - start);
-
-    Token_type type = valid
-        ? Token_type::CHARACTER_LITERAL
-        : Token_type::INVALID;
-
-    return Token(type, lexeme, filename,
-                 startline, startcolumn);
+    return Token(valid ? Token_type::CHARACTER_LITERAL : Token_type::INVALID,
+                 source.substr(start, position - start), filename,
+                 startLine, startColumn);
 }
 
-// تشخیص جداکننده‌ها و عملگرها
 Token lexer::scanDelimiterOrOperator() {
-    int start = position;
-    int startline = line;
-    int startcolumn = column;
+    const std::size_t start = position;
+    const int startLine = line;
+    const int startColumn = column;
+    const char first = advance();
 
-    char c = advance();
-
-    Token_type type = Token_type::INVALID;
-
-    // بررسی جداکننده‌ها
-    if (c == '(' || c == ')' ||
-        c == '{' || c == '}' ||
-        c == '[' || c == ']' ||
-        c == ',' || c == ';' ||
-        c == ':') {
-
-        type = Token_type::DELIMITER;
+    const std::string one(1, first);
+    static const std::string delimiters = "(){}[],;:";
+    if (delimiters.find(first) != std::string::npos) {
+        return Token(Token_type::DELIMITER, one, filename,
+                     startLine, startColumn);
     }
-
-    // بررسی عملگرها
-    else if (c == '+' || c == '-' ||
-             c == '*' || c == '/' ||
-             c == '%' || c == '=' ||
-             c == '!' || c == '<' ||
-             c == '>' || c == '&' ||
-             c == '|') {
-
-        type = Token_type::OPERATOR;
-
-        if (!IsAtEnd()) {
-            char next = peek();
-
-            // عملگرهای دوکاراکتری معتبر
-            if ((c == '=' && next == '=') ||
-                (c == '!' && next == '=') ||
-                (c == '<' && next == '=') ||
-                (c == '>' && next == '=') ||
-                (c == '&' && next == '&') ||
-                (c == '|' && next == '|')) {
-
-                advance();
-            }
-        }
-
-        // عملگرهای تک‌کاراکتری نامعتبر
-        if ((c == '!' || c == '&' || c == '|') &&
-            position == start + 1) {
-
-            type = Token_type::INVALID;
-        }
-    }
-
-    std::string lexeme = source.substr(start, position - start);
-
-    return Token(type, lexeme, filename,
-                 startline, startcolumn);
-}
-
-// دریافت توکن بعدی
-Token lexer::getNextToken() {
-    SkipWhiteSpace();
-
-    int startline = line;
-    int startcolumn = column;
 
     if (IsAtEnd()) {
-        return Token(Token_type::END_OF_FILE, "",
-                     filename, startline, startcolumn);
+        const bool validSingle = std::string("+-*/%=!<>^").find(first) != std::string::npos;
+        return Token(validSingle ? Token_type::OPERATOR : Token_type::INVALID,
+                     one, filename, startLine, startColumn);
     }
 
-    char c = peek();
+    const char second = peek();
+    bool takeSecond = false;
+    if ((first == '+' && second == '+') ||
+        (first == '-' && second == '-') ||
+        (first == '=' && second == '=') ||
+        (first == '!' && second == '=') ||
+        (first == '<' && second == '=') ||
+        (first == '>' && second == '=') ||
+        (first == '&' && second == '&') ||
+        (first == '|' && second == '|')) {
+        takeSecond = true;
+    }
 
-    // شناسه یا کلمه کلیدی
-    if (std::isalpha(static_cast<unsigned char>(c)) || c == '_') {
+    if (takeSecond) {
+        advance();
+        return Token(Token_type::OPERATOR,
+                     source.substr(start, position - start), filename,
+                     startLine, startColumn);
+    }
+
+    const bool validSingle = std::string("+-*/%=!<>^").find(first) != std::string::npos;
+    return Token(validSingle ? Token_type::OPERATOR : Token_type::INVALID,
+                 one, filename, startLine, startColumn);
+}
+
+Token lexer::getNextToken() {
+    while (true) {
+        SkipWhiteSpace();
+
+        if (IsAtEnd()) {
+            return Token(Token_type::END_OF_FILE, "", filename, line, column);
+        }
+
+        // Comments are emitted as tokens for source-preserving highlighting.
+        // An unterminated block comment becomes one INVALID token.
+        if (peek() == '/' && position + 1 < source.size()) {
+            const char next = source[position + 1];
+            if (next == '/') {
+                const std::size_t start = position;
+                const int startLine = line;
+                const int startColumn = column;
+                advance();
+                advance();
+                while (!IsAtEnd() && peek() != '\n' && peek() != '\r') {
+                    advance();
+                }
+                return Token(Token_type::COMMENT,
+                             source.substr(start, position - start), filename,
+                             startLine, startColumn);
+            }
+            if (next == '*') {
+                const std::size_t start = position;
+                const int startLine = line;
+                const int startColumn = column;
+                advance();
+                advance();
+                bool closed = false;
+                while (!IsAtEnd()) {
+                    if (peek() == '*' && position + 1 < source.size() &&
+                        source[position + 1] == '/') {
+                        advance();
+                        advance();
+                        closed = true;
+                        break;
+                    }
+                    advance();
+                }
+                return Token(closed ? Token_type::COMMENT : Token_type::INVALID,
+                             source.substr(start, position - start), filename,
+                             startLine, startColumn);
+            }
+        }
+        break;
+    }
+
+    const unsigned char c = static_cast<unsigned char>(peek());
+    if (std::isalpha(c) || c == '_') {
         return scanIdentifier();
     }
-
-    // عدد صحیح
-    if (std::isdigit(static_cast<unsigned char>(c))) {
+    if (std::isdigit(c)) {
         return scanNumber();
     }
-
-    // رشته متنی
-    if (c == '"') {
+    if (peek() == '"') {
         return scanString();
     }
-
-    // کاراکتر تکی
-    if (c == '\'') {
+    if (peek() == '\'') {
         return scanCharacter();
     }
-
-    // عملگر یا جداکننده
     return scanDelimiterOrOperator();
 }
 
-// تبدیل کل ورودی به مجموعه‌ای از توکن‌ها
 std::vector<Token> lexer::tokenize() {
     std::vector<Token> tokens;
-
     while (true) {
         Token token = getNextToken();
-
-        if (token.type == Token_type::END_OF_FILE) {
+        const bool isEnd = token.type == Token_type::END_OF_FILE;
+        tokens.push_back(token);
+        if (isEnd) {
             break;
         }
-
-        tokens.push_back(token);
     }
-
     return tokens;
 }

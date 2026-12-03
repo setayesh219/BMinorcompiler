@@ -86,6 +86,8 @@ Category categoryOf(const Token& token,
             return Category::BooleanLiteral;
         case Token_type::OPERATOR:
             return Category::Operator;
+        case Token_type::COMMENT:
+            return Category::Comment;
         case Token_type::INVALID:
             return Category::Invalid;
         case Token_type::DELIMITER:
@@ -258,67 +260,6 @@ void addTokenSpans(const std::string& source,
     }
 }
 
-// The lexer currently discards comments. This small state-machine scanner
-// finds comment ranges without regular expressions and skips quoted literals
-// so that // and /* inside strings are not mistaken for comments.
-void addCommentSpans(const std::string& source,
-                     std::vector<Span>& spans) {
-    std::size_t i = 0;
-
-    while (i < source.size()) {
-        if (source[i] == '"' || source[i] == '\'') {
-            const char quote = source[i++];
-            bool escaped = false;
-
-            while (i < source.size()) {
-                const char current = source[i++];
-
-                if (escaped) {
-                    escaped = false;
-                }
-                else if (current == '\\') {
-                    escaped = true;
-                }
-                else if (current == quote) {
-                    break;
-                }
-                else if (current == '\n' || current == '\r') {
-                    // Match the lexer's rule: quoted literals cannot cross lines.
-                    break;
-                }
-            }
-        }
-        else if (source[i] == '/' && i + 1 < source.size() &&
-                 source[i + 1] == '/') {
-            const std::size_t start = i;
-            i += 2;
-            while (i < source.size() && source[i] != '\n') {
-                ++i;
-            }
-            spans.push_back(Span{start, i, Category::Comment});
-        }
-        else if (source[i] == '/' && i + 1 < source.size() &&
-                 source[i + 1] == '*') {
-            const std::size_t start = i;
-            i += 2;
-            while (i + 1 < source.size() &&
-                   !(source[i] == '*' && source[i + 1] == '/')) {
-                ++i;
-            }
-            if (i + 1 < source.size()) {
-                i += 2;
-            }
-            else {
-                i = source.size();
-            }
-            spans.push_back(Span{start, i, Category::Comment});
-        }
-        else {
-            ++i;
-        }
-    }
-}
-
 std::vector<Span> makeSpans(const std::string& source,
                             const std::vector<Token>& tokens,
                             const Program& syntaxTree) {
@@ -328,7 +269,6 @@ std::vector<Span> makeSpans(const std::string& source,
 
     std::vector<Span> spans;
     addTokenSpans(source, tokens, lineStarts, functionNames, spans);
-    addCommentSpans(source, spans);
 
     std::sort(spans.begin(), spans.end(),
               [](const Span& left, const Span& right) {

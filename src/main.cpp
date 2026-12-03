@@ -1,74 +1,105 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "error.hpp"
 #include "highlighter.hpp"
 #include "lexer.hpp"
 #include "parser.hpp"
 
+namespace {
+
+void printUsage(const char* executable) {
+    std::cerr << "Usage: " << executable
+              << " <input-file> [--html <output-file>] [--no-ansi]\n";
+}
+
+std::string lexicalMessage(const Token& token) {
+    if (!token.lexeme.empty() && token.lexeme[0] == '"') {
+        return "Invalid or unterminated string literal";
+    }
+    if (!token.lexeme.empty() && token.lexeme[0] == '\'') {
+        return "Invalid or unterminated character literal";
+    }
+    if (token.lexeme.compare(0, 2, "/*") == 0) {
+        return "Unterminated block comment";
+    }
+    return "Unrecognized character or invalid token: " + token.lexeme;
+}
+
+} // namespace
+
 int main(int argc, char* argv[]) {
     if (argc < 2) {
-        std::cerr << "Error: No input file provided." << std::endl;
-        return 1;
+        printUsage(argv[0]);
+        return 2;
     }
 
-    const std::string filename = argv[1];
-    std::ifstream inputFile(filename.c_str());
+    const std::string inputPath = argv[1];
+    std::string htmlPath = inputPath + ".html";
+    bool showAnsi = true;
 
-    if (!inputFile.is_open()) {
-        std::cerr << "Error: Cannot open input file: "
-                  << filename << std::endl;
-        return 1;
+    for (int i = 2; i < argc; ++i) {
+        const std::string argument = argv[i];
+        if (argument == "--no-ansi") {
+            showAnsi = false;
+        } else if (argument == "--html" && i + 1 < argc) {
+            htmlPath = argv[++i];
+        } else {
+            printUsage(argv[0]);
+            return 2;
+        }
     }
 
-    std::stringstream buffer;
+    std::ifstream inputFile(inputPath.c_str(), std::ios::in | std::ios::binary);
+    if (!inputFile) {
+        std::cerr << "Error: Cannot open input file: " << inputPath << '\n';
+        return 2;
+    }
+
+    std::ostringstream buffer;
     buffer << inputFile.rdbuf();
+    if (inputFile.bad()) {
+        std::cerr << "Error: Failed while reading input file: " << inputPath << '\n';
+        return 2;
+    }
     const std::string sourceCode = buffer.str();
-    inputFile.close();
 
-    try {
-        lexer myLexer(sourceCode, filename);
-        const std::vector<Token> tokens = myLexer.tokenize();
+    ErrorReporter errors;
+    lexer sourceLexer(sourceCode, inputPath);
+    const std::vector<Token> tokens = sourceLexer.tokenize();
 
-        std::cout << "Lexical analysis completed successfully."
-                  << std::endl;
-
-        parser myParser(tokens);
-        std::unique_ptr<Program> syntaxTree = myParser.parserProgram();
-
-        if (myParser.hasErrors()) {
-            std::cerr << "Syntax analysis completed with errors. "
-                      << "Panic-mode recovery was applied." << std::endl;
-        }
-        else {
-            std::cout << "Syntax analysis and AST construction completed "
-                      << "successfully." << std::endl;
-        }
-
-        highlighter myHighlighter(sourceCode, tokens, *syntaxTree);
-
-        std::cout << "\n========== ANSI HIGHLIGHTING ==========\n";
-        std::cout << myHighlighter.toANSI() << std::endl;
-
-        const std::string htmlFilename = filename + ".html";
-        std::string writeError;
-
-        if (myHighlighter.writeHTML(htmlFilename, &writeError)) {
-            std::cout << "HTML highlighting saved to: "
-                      << htmlFilename << std::endl;
-        }
-        else {
-            std::cerr << "Warning: Could not write HTML output: "
-                      << writeError << std::endl;
+    for (const Token& token : tokens) {
+        if (token.type == Token_type::INVALID) {
+            errors.reportLexicalError(token, lexicalMessage(token));
         }
     }
-    catch (const std::runtime_error& error) {
-        std::cerr << error.what() << std::endl;
+
+    parser syntaxParser(tokens, &errors);
+    std::unique_ptr<Program> syntaxTree = syntaxParser.parserProgram();
+
+    highlighter syntaxHighlighter(sourceCode, tokens, *syntaxTree);
+    if (showAnsi) {
+        std::cout << "========== B-MINOR SYNTAX HIGHLIGHTING ==========" << '\n';
+        std::cout << syntaxHighlighter.toANSI() << '\n';
+    }
+
+    std::string outputError;
+    if (!syntaxHighlighter.writeHTML(htmlPath, &outputError)) {
+        errors.reportInputOutputError(htmlPath, outputError);
+    } else {
+        std::cout << "HTML output written to: " << htmlPath << '\n';
+    }
+
+    if (errors.hasErrors()) {
+        std::cerr << "\nCompilation front-end reported "
+                  << errors.count() << " error(s):\n";
+        errors.print(std::cerr);
         return 1;
     }
 
+    std::cout << "Lexical analysis, parsing, and AST construction completed successfully.\n";
     return 0;
 }

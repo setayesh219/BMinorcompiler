@@ -1,0 +1,6 @@
+first: integer = ;
+second: integer = 2;
+work: function integer(x: integer) = {
+    bad: integer = ;
+    return x;
+}

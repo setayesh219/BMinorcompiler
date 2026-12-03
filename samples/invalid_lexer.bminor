@@ -1,0 +1,6 @@
+value: integer = 10;
+empty: char = '';
+unknown: integer = @;
+text: string = "unterminated
+next: integer = 2;
+/* this block comment is not closed

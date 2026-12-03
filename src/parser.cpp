@@ -4,13 +4,28 @@
 #include <stdexcept>
 #include <utility>
 
-parser::parser(const std::vector<Token>& inputTokens)
-    : tokens(inputTokens), position(0),
-      functionReturnType(""), hadError(false) {}
+namespace {
 
-// -----------------------------------------------------------------------------
-// Token navigation
-// -----------------------------------------------------------------------------
+class LexicalRecoverySignal : public std::runtime_error {
+public:
+    LexicalRecoverySignal() : std::runtime_error("lexical error recovery") {}
+};
+
+} 
+
+parser::parser(const std::vector<Token>& inputTokens, ErrorReporter* reporter)
+    : position(0), functionReturnType(""),
+      hadError(false), errorReporter(reporter) {
+    tokens.reserve(inputTokens.size());
+    for (const Token& token : inputTokens) {
+        
+        if (token.type != Token_type::COMMENT) {
+            tokens.push_back(token);
+        }
+    }
+}
+
+
 
 bool parser::isAtEnd() const {
     return position >= tokens.size() ||
@@ -58,7 +73,7 @@ Token parser::consume(Token_type type, const std::string& errorMessage) {
         return advance();
     }
     fail(errorMessage);
-    throw std::runtime_error(errorMessage); // Keeps compilers aware fail() does not return.
+    throw std::runtime_error(errorMessage); 
 }
 
 bool parser::checkLexeme(const std::string& lexeme) const {
@@ -82,32 +97,44 @@ Token parser::consumeLexeme(const std::string& lexeme,
     throw std::runtime_error(errorMessage);
 }
 
-// -----------------------------------------------------------------------------
-// Error reporting
-// -----------------------------------------------------------------------------
+
 
 void parser::report_error(const std::string& message) const {
+    if (errorReporter != nullptr) {
+        if (!isAtEnd()) {
+            errorReporter->reportSyntaxError(currentToken(), message);
+        } else if (!tokens.empty()) {
+            const Token& last = tokens.back();
+            errorReporter->reportSyntaxError(last.filename, last.line,
+                                             last.column, message);
+        } else {
+            errorReporter->reportSyntaxError("", 1, 1, message);
+        }
+        return;
+    }
+
     if (!isAtEnd()) {
         const Token& token = currentToken();
         std::cerr << "Syntax Error: " << message
                   << " at Line: " << token.line
                   << ", Column: " << token.column << std::endl;
-    }
-    else {
+    } else {
         std::cerr << "Syntax Error: " << message
                   << " at the end of input" << std::endl;
     }
 }
 
 void parser::fail(const std::string& message) {
+    if (check(Token_type::INVALID)) {
+        advance();
+        throw LexicalRecoverySignal();
+    }
     hadError = true;
     report_error(message);
     throw std::runtime_error(message);
 }
 
-// Panic-mode recovery. In a block, leave '}' and statement starters
-// untouched so the surrounding parser can continue from that boundary.
-// At the top level, also stop before the next likely declaration.
+
 void parser::synchronize(bool insideBlock) {
     while (!isAtEnd()) {
         if (insideBlock && checkLexeme("}")) {
@@ -132,9 +159,7 @@ void parser::synchronize(bool insideBlock) {
     }
 }
 
-// -----------------------------------------------------------------------------
-// Program and declarations
-// -----------------------------------------------------------------------------
+
 
 std::unique_ptr<Program> parser::parserProgram() {
     int firstLine = 1;
@@ -155,8 +180,6 @@ std::unique_ptr<Program> parser::parserProgram() {
         catch (const std::runtime_error&) {
             synchronize(false);
         }
-
-        // A recovery boundary must not leave the parser stuck on one token.
         if (position == oldPosition && !isAtEnd()) {
             advance();
         }
@@ -200,11 +223,10 @@ DeclPtr parser::parseFunctionDeclaration(const Token& nameToken) {
     consume(Token_type::KEYWORD, "Expected 'function' keyword");
 
     const std::vector<Parameter> parameters = parseFunctionHeader();
-    const std::string returnType = functionReturnType; // Set by parseFunctionHeader.
+    const std::string returnType = functionReturnType; 
     std::unique_ptr<BlockStmt> body;
 
     if (matchLexeme(";")) {
-        // Function prototype: no body.
     }
     else if (matchLexeme("=")) {
         body = parseBlock();
@@ -218,9 +240,6 @@ DeclPtr parser::parseFunctionDeclaration(const Token& nameToken) {
                                 nameToken.line, nameToken.column));
 }
 
-// -----------------------------------------------------------------------------
-// Types and function header
-// -----------------------------------------------------------------------------
 
 std::string parser::parseAtomicType() {
     if (checkLexeme("integer") || checkLexeme("string") ||
@@ -261,8 +280,7 @@ std::string parser::parseParameterType() {
     return parseAtomicType();
 }
 
-// This member is intentionally kept local to the parser implementation.
-// It carries the return type from the function header to FuncDecl construction.
+
 std::vector<Parameter> parser::parseFunctionHeader() {
     functionReturnType = parseReturnType();
     consumeLexeme("(", "Expected '(' after return type");
@@ -289,9 +307,7 @@ Parameter parser::parseParameter() {
                      nameToken.line, nameToken.column);
 }
 
-// -----------------------------------------------------------------------------
-// Initializers and blocks
-// -----------------------------------------------------------------------------
+
 
 ExprPtr parser::parseInitializer() {
     if (checkLexeme("{")) {
@@ -370,9 +386,6 @@ std::unique_ptr<VarDecl> parser::parseLocalVariableDeclaration() {
         nameToken.line, nameToken.column));
 }
 
-// -----------------------------------------------------------------------------
-// Statements
-// -----------------------------------------------------------------------------
 
 StmtPtr parser::parseStatement() {
     if (checkLexeme("return")) {
@@ -469,9 +482,6 @@ StmtPtr parser::parseForStatement() {
         std::move(body), keyword.line, keyword.column));
 }
 
-// -----------------------------------------------------------------------------
-// Expressions
-// -----------------------------------------------------------------------------
 
 ExprPtr parser::parseExpression() {
     return parseAssignmentExpression();
@@ -604,36 +614,37 @@ ExprPtr parser::parseUnaryExpression() {
 ExprPtr parser::parsePostfixExpression() {
     ExprPtr expression = parsePrimaryExpression();
 
+    // PostfixBase: PrimaryExpression { index | call }
     while (true) {
         if (matchLexeme("[")) {
             ExprPtr index = parseExpression();
             consumeLexeme("]", "Expected ']' after array index");
-            const int line = expression->line;
-            const int column = expression->column;
+            const int nodeLine = expression->line;
+            const int nodeColumn = expression->column;
             expression.reset(new IndexExpr(
-                std::move(expression), std::move(index), line, column));
-        }
-        else if (matchLexeme("(")) {
+                std::move(expression), std::move(index), nodeLine, nodeColumn));
+        } else if (matchLexeme("(")) {
             std::vector<ExprPtr> arguments;
             if (!checkLexeme(")")) {
                 arguments = parseArgumentList();
             }
             consumeLexeme(")", "Expected ')' after function arguments");
-            const int line = expression->line;
-            const int column = expression->column;
+            const int nodeLine = expression->line;
+            const int nodeColumn = expression->column;
             expression.reset(new CallExpr(
-                std::move(expression), std::move(arguments), line, column));
-        }
-        else if (checkLexeme("++") || checkLexeme("--")) {
-            const Token op = advance();
-            const int line = expression->line;
-            const int column = expression->column;
-            expression.reset(new PostfixExpr(
-                std::move(expression), op.lexeme, line, column));
-        }
-        else {
+                std::move(expression), std::move(arguments), nodeLine, nodeColumn));
+        } else {
             break;
         }
+    }
+
+    
+    while (checkLexeme("++") || checkLexeme("--")) {
+        const Token op = advance();
+        const int nodeLine = expression->line;
+        const int nodeColumn = expression->column;
+        expression.reset(new PostfixExpr(
+            std::move(expression), op.lexeme, nodeLine, nodeColumn));
     }
 
     return expression;

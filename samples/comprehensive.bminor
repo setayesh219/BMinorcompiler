@@ -1,0 +1,26 @@
+// A broad syntax sample for the first project phase.
+answer: integer = 42;
+ready: boolean = true;
+message: string = "B-Minor says: \"hello\"";
+letter: char = '\n';
+values: array[3]integer = {1, 2, 3};
+
+factorial: function integer(n: integer) = {
+    current: integer = n;
+    if (n <= 1) return 1;
+    else print "calculating", n;
+
+    for (i = 0; i < 3; i++) {
+        current = current * i;
+    }
+
+    return factorial(n - 1);
+}
+
+main: function void() = {
+    result: integer = factorial(answer);
+    values[0]++;
+    ready = !false && (result != 0 || answer > 0);
+    print result, message, letter;
+    return;
+}
